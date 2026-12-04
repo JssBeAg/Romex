@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
+from django.db import connection, DatabaseError
 
 from fleet import dashboard_api
 
@@ -12,8 +13,21 @@ admin.site.site_url = None
 
 
 def health(request):
-    """Simple endpoint to verify the API is up."""
-    return JsonResponse({"status": "ok"})
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+
+        return JsonResponse({
+            "status": "ok",
+            "database": "connected"
+        })
+
+    except DatabaseError:
+        return JsonResponse({
+            "status": "error",
+            "database": "disconnected"
+        }, status=503)
 
 
 urlpatterns = [
