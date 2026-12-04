@@ -12,6 +12,10 @@ admin.site.index_title = "Panel de administración"
 admin.site.site_url = None
 
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 def health(request):
     try:
         with connection.cursor() as cursor:
@@ -23,10 +27,13 @@ def health(request):
             "database": "connected"
         })
 
-    except DatabaseError:
+    except Exception:
+        logger.exception("Error al conectar con la base de datos")
+
         return JsonResponse({
             "status": "error",
-            "database": "disconnected"
+            "database": "disconnected",
+            "message": "Database connection failed. Check Render logs."
         }, status=503)
 
 
