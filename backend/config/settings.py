@@ -105,11 +105,32 @@ CORS_ALLOWED_ORIGINS = [
     o for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o
 ]
 
-# Session-based auth: the browser sends the session cookie to the API
+
+# CORS configuration
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 CORS_ALLOW_CREDENTIALS = True
-# The frontend reads the file name of the PDFs from this header
 CORS_EXPOSE_HEADERS = ["Content-Disposition"]
-CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
+
+# CSRF configuration (independent from CORS)
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Secure session and CSRF cookies in production
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_HTTPONLY = False
+
 
 # Faster password hashing while running the tests (never used otherwise)
 if "test" in sys.argv:

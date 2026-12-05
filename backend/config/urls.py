@@ -18,22 +18,19 @@ logger = logging.getLogger(__name__)
 
 def health(request):
     try:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
+        connection.ensure_connection()
 
         return JsonResponse({
             "status": "ok",
-            "database": "connected"
+            "database": "connection_established"
         })
 
     except Exception:
-        logger.exception("Error al conectar con la base de datos")
+        logger.exception("DATABASE CONNECTION ERROR")
 
         return JsonResponse({
             "status": "error",
-            "database": "disconnected",
-            "message": "Database connection failed. Check Render logs."
+            "database": "connection_failed"
         }, status=503)
 
 
