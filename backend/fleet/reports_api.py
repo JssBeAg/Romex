@@ -413,7 +413,7 @@ def evidence_file(request, pk, evidence_id):
     """One photo of a report, only for people who can see that report."""
     report = reports_queryset(request.user).filter(pk=pk).first()
     evidence = ReportEvidence.objects.filter(fault_report=report, pk=evidence_id).first() if report else None
-    if evidence is None or not os.path.isfile(evidence.image.path):
+    if evidence is None or not evidence.image:
         raise Http404
     extension = evidence.image.name.rsplit(".", 1)[-1].lower()
     response = FileResponse(

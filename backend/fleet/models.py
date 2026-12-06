@@ -405,9 +405,9 @@ class ReportEvidence(models.Model):
 
 @receiver(post_delete, sender=ReportEvidence)
 def delete_evidence_file(sender, instance, **kwargs):
-    """Remove the file from disk when its row is deleted (also when the report is deleted)."""
-    if instance.image and os.path.isfile(instance.image.path):
-        os.remove(instance.image.path)
+    """Remove evidence from the configured storage."""
+    if instance.image:
+        instance.image.delete(save=False)
 
 
 class Severity(models.Model):

@@ -1,3 +1,4 @@
+
 import os
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "storages",
     "corsheaders",
     "accounts",
     "fleet",
@@ -38,7 +40,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
-# Custom user: logs in with an enrollment ID (matricula) instead of a username
+# Custom user
 AUTH_USER_MODEL = "accounts.User"
 
 ROOT_URLCONF = "config.urls"
@@ -60,6 +62,7 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+# Database
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -71,7 +74,7 @@ DATABASES = {
     }
 }
 
-# Sessions: expire after 8 hours without activity (the cookie is renewed on every request)
+# Sessions
 SESSION_COOKIE_AGE = 8 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True
 
@@ -84,29 +87,61 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "es-mx"
-# Uploaded files (report evidence). They are served only through the API, after checking permissions.
-MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
-MEDIA_URL = "/media/"
-
-LOCALE_PATHS = [BASE_DIR / "locale"]  # project translations override Django's
 TIME_ZONE = "America/Mexico_City"
 USE_I18N = True
 USE_TZ = True
+
+# Media files
+MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
+MEDIA_URL = "/media/"
+
+# Storage configuration
+USE_SUPABASE_STORAGE = os.environ.get(
+    "USE_SUPABASE_STORAGE", "0"
+) == "1"
+
+if USE_SUPABASE_STORAGE:
+    default_storage = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": os.environ["AWS_STORAGE_BUCKET_NAME"],
+            "endpoint_url": os.environ["AWS_S3_ENDPOINT_URL"],
+            "region_name": os.environ["AWS_S3_REGION_NAME"],
+            "access_key": os.environ["AWS_ACCESS_KEY_ID"],
+            "secret_key": os.environ["AWS_SECRET_ACCESS_KEY"],
+            "default_acl": None,
+            "querystring_auth": True,
+            "querystring_expire": 300,
+            "file_overwrite": False,
+            "addressing_style": "path",
+            "signature_version": "s3v4",
+        },
+    }
+else:
+    default_storage = {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {
+            "location": MEDIA_ROOT,
+            "base_url": MEDIA_URL,
+        },
+    }
+
+STORAGES = {
+    "default": default_storage,
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 # Static files
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
+# Default primary key
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Allow the Next.js frontend to call the API
-CORS_ALLOWED_ORIGINS = [
-    o for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o
-]
-
-
-# CORS configuration
+# CORS
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
@@ -116,14 +151,14 @@ CORS_ALLOWED_ORIGINS = [
 CORS_ALLOW_CREDENTIALS = True
 CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
-# CSRF configuration (independent from CORS)
+# CSRF
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
 ]
 
-# Secure session and CSRF cookies in production
+# Secure cookies
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
@@ -131,12 +166,15 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = False
 
-
-# Faster password hashing while running the tests (never used otherwise)
+# Faster password hashing during tests
 if "test" in sys.argv:
-    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    PASSWORD_HASHERS = [
+        "django.contrib.auth.hashers.MD5PasswordHasher"
+    ]
 
-
-# Catalog of states and municipalities: INEGI's web service (see locations/inegi.py)
-INEGI_API_URL = os.environ.get("INEGI_API_URL", "https://gaia.inegi.org.mx/wscatgeo/v2")
+# INEGI API
+INEGI_API_URL = os.environ.get(
+    "INEGI_API_URL",
+    "https://gaia.inegi.org.mx/wscatgeo/v2"
+)
 INEGI_TIMEOUT = float(os.environ.get("INEGI_TIMEOUT", "8"))

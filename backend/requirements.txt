@@ -5,3 +5,4 @@ Pillow>=10.0
 reportlab>=4.0
 gunicorn>=23.0
 whitenoise>=6.8
+django-storages[s3]
