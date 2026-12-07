@@ -14,7 +14,10 @@ from django.utils import timezone
 
 from audit.models import AuditLog
 from audit.signals import log_account_event
+from audit.visibility import is_administrator
 from common.limits import PASSWORD_MAX
+from notifications.models import Notification
+from notifications.service import notify_managers
 
 from .models import User
 
@@ -38,9 +41,6 @@ def register_failed_login(enrollment_id):
         until = timezone.now() + datetime.timedelta(minutes=LOCK_MINUTES)
         User.objects.filter(pk=user.pk).update(failed_attempts=0, locked_until=until)
         log_account_event(AuditLog.ACCOUNT_LOCKED, user)
-        from audit.visibility import is_administrator
-        from notifications.models import Notification
-        from notifications.service import notify_managers
 
         if is_administrator(user):
             return  # managers do not manage administrator accounts, so they are not told

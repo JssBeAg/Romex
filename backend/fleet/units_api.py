@@ -6,26 +6,32 @@ a history of license plates and a history of the operators it was assigned to.
 The current plate is the one with no end date. The same goes for the operator, and it is
 exclusive: a unit has at most one open assignment and an operator at most one open unit
 (see fleet/assignments.py). Ending an assignment sets its end date; rows are never deleted.
+The plate in force is unique: no two units can have the same identifier in force at once, whatever
+the state that issued it.
+
+  GET    /api/unidades/<id>/foto/   the photo of the unit (404 when it has none)
+  POST   /api/unidades/<id>/foto/   upload or replace it (multipart, field "photo")
+  DELETE /api/unidades/<id>/foto/   remove it
 """
 import datetime
 import json
 
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q
-from django.db.models import ProtectedError
-from django.http import JsonResponse
+from django.db.models import Prefetch, ProtectedError, Q
+from django.http import FileResponse, Http404, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.models import User
 from accounts.permissions import manager_required, validation_only
-from common.limits import MILEAGE_MAX, as_text, search_text
-from common.listing import date_range, dates_line, filter_lines, list_response
+from accounts.photos import PhotoError, photo_url, process_photo, remove_photo_file
 from accounts.roles import OPERATOR_ROLE
+from common.limits import MILEAGE_MAX, as_text, search_text
+from common.listing import filter_lines, list_response
 from locations.validation import check_state
 
 from .assignments import open_assignment_of_unit, operator_label, operator_taken_message, unit_taken_message
-from .models import Brand, FaultReport, LicensePlate, Unit, UnitLicensePlate, UnitModel, UnitOperator
+from .models import Brand, FaultReport, LicensePlate, Unit, UnitLicensePlate, UnitModel, UnitOperator, plate_key
 from .report_status import CLOSED_STATUSES
 
 PLATE_MAX_LENGTH = LicensePlate._meta.get_field("identifier").max_length
@@ -94,6 +100,7 @@ def serialize_unit(unit):
         "economic_number": unit.economic_number,
         "mileage": unit.mileage,
         "is_active": unit.is_active,
+        "photo_url": photo_url(unit, "unidades"),
         "unit_model": {"id": unit_model.pk, "label": str(unit_model)},
         "brand": {"id": unit_model.brand_id, "label": str(unit_model.brand)},
         "current_plate": serialize_assignment(current) if current else None,
@@ -242,11 +249,21 @@ def save_operator_change(unit, clean):
         UnitOperator.objects.create(unit=unit, operator=operator, start_date=start_date)
 
 
+def race_error(unit, clean):
+    """
+    The database refused a save that passed validation: someone else got there first, with the plate
+    or with the operator. Explain who has it now.
+    """
+    plate = clean["plate"]
+    if plate is not None:
+        holder = plate_holder(plate["identifier"], exclude_unit=unit)
+        if holder is not None:
+            return JsonResponse({"errors": {"plate_identifier": [plate_taken_message(holder)]}}, status=400)
+    return race_error(unit, clean)
+
+
 def operator_race_error(unit, clean):
-    """
-    The database refused an assignment that passed validation: someone assigned the same unit or
-    operator in the meantime. Explain who has it now.
-    """
+    """Someone assigned the same unit or operator in the meantime. Explain who has it now."""
     message = ""
     if clean["new_operator"] is not None:
         operator = clean["new_operator"][0]
@@ -308,6 +325,8 @@ def validate_unit(data, plate_required, unit=None):
             add_error(errors, "plate_identifier", "Este campo es obligatorio.")
         elif len(identifier) > PLATE_MAX_LENGTH:
             add_error(errors, "plate_identifier", f"Máximo {PLATE_MAX_LENGTH} caracteres.")
+        elif not plate_key(identifier):
+            add_error(errors, "plate_identifier", "Ingresa una placa válida.")
         try:
             start_date = datetime.date.fromisoformat(str(raw.get("start_date", "")))
         except ValueError:
@@ -343,6 +362,20 @@ def validate_unit(data, plate_required, unit=None):
     return errors, clean
 
 
+def plate_holder(identifier, exclude_unit=None):
+    """The assignment of another unit that has this plate in force now, or None."""
+    in_use = UnitLicensePlate.objects.select_related("unit", "license_plate").filter(
+        plate_key=plate_key(identifier), end_date__isnull=True
+    )
+    if exclude_unit is not None:
+        in_use = in_use.exclude(unit=exclude_unit)
+    return in_use.first()
+
+
+def plate_taken_message(holder):
+    return f"La placa {holder.license_plate.identifier} ya es la vigente de la unidad {holder.unit.economic_number}."
+
+
 def check_plate(unit, plate_data):
     """
     Check that the unit (None while it is being created) can get this plate. Writes nothing.
@@ -353,14 +386,12 @@ def check_plate(unit, plate_data):
     current = unit.plate_assignments.filter(end_date__isnull=True).first() if unit else None
     plate = LicensePlate.objects.filter(state=state, identifier=identifier).first()
 
-    if plate is not None:
-        in_use = UnitLicensePlate.objects.filter(license_plate=plate, end_date__isnull=True)
-        if unit is not None:
-            in_use = in_use.exclude(unit=unit)
-        if in_use.exists():
-            raise PlateConflict("plate_identifier", "Esa placa ya está asignada a otra unidad.")
-        if current is not None and current.license_plate_id == plate.pk:
-            raise PlateConflict("plate_identifier", "Esa placa ya es la vigente de esta unidad.")
+    # The plate in force is unique: another unit cannot have the same identifier, even from another state
+    holder = plate_holder(identifier, exclude_unit=unit)
+    if holder is not None:
+        raise PlateConflict("plate_identifier", plate_taken_message(holder))
+    if plate is not None and current is not None and current.license_plate_id == plate.pk:
+        raise PlateConflict("plate_identifier", "Esa placa ya es la vigente de esta unidad.")
 
     if current is not None and start < current.start_date:
         raise PlateConflict(
@@ -467,7 +498,7 @@ def units(request):
     except PlateConflict as exc:
         return JsonResponse({"errors": {exc.field: [exc.message]}}, status=400)
     except IntegrityError:
-        return operator_race_error(None, clean)
+        return race_error(None, clean)
     return JsonResponse({"unit": serialize_unit(units_queryset().get(pk=unit.pk))}, status=201)
 
 
@@ -498,6 +529,7 @@ def unit_detail(request, pk):
                 },
                 status=409,
             )
+        remove_photo_file(unit)  # the file goes only once the row is really gone
         return JsonResponse({"ok": True})
 
     data = parse_body(request)
@@ -523,7 +555,7 @@ def unit_detail(request, pk):
     except PlateConflict as exc:
         return JsonResponse({"errors": {exc.field: [exc.message]}}, status=400)
     except IntegrityError:
-        return operator_race_error(unit, clean)
+        return race_error(unit, clean)
     return JsonResponse({"unit": serialize_unit(units_queryset().get(pk=unit.pk))})
 
 
@@ -559,3 +591,47 @@ def catalogs(request):
             ],
         }
     )
+
+
+@manager_required
+@require_http_methods(["GET", "POST", "DELETE"])
+def unit_photo(request, pk):
+    """
+    The photo of a unit (optional). Only managers use the units, so only they can see, upload or
+    remove it. What is uploaded is never stored as it comes: see accounts/photos.py.
+    """
+    unit = units_queryset().filter(pk=pk).first()
+    if unit is None:
+        return JsonResponse({"error": "La unidad no existe"}, status=404)
+
+    if request.method == "GET":
+        if not unit.photo or not unit.photo.storage.exists(unit.photo.name):
+            raise Http404
+        response = FileResponse(unit.photo.open("rb"), content_type="image/jpeg")
+        response["X-Content-Type-Options"] = "nosniff"
+        # The address carries a version (?v=), so a new photo is a new address
+        response["Cache-Control"] = "private, max-age=86400"
+        return response
+
+    if request.method == "DELETE":
+        if unit.photo:
+            remove_photo_file(unit)
+            unit.photo = ""
+            unit.save(update_fields=["photo"])
+        return JsonResponse({"unit": serialize_unit(units_queryset().get(pk=pk))})
+
+    upload = request.FILES.get("photo")
+    if upload is None:
+        return JsonResponse({"errors": {"photo": ["Elige una fotografía."]}}, status=400)
+    try:
+        processed = process_photo(upload, square=False)  # a truck keeps its proportions
+    except PhotoError as error:
+        return JsonResponse({"errors": {"photo": [str(error)]}}, status=400)
+    if validation_only(request):
+        return JsonResponse({"errors": {}})
+    previous = unit.photo.name if unit.photo else ""
+    unit.photo.save(processed.name, processed, save=False)
+    unit.save(update_fields=["photo"])
+    if previous:
+        unit.photo.storage.delete(previous)
+    return JsonResponse({"unit": serialize_unit(units_queryset().get(pk=pk))})

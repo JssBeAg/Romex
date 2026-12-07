@@ -1,4 +1,6 @@
 """Rules and helpers for the photos attached to fault reports."""
+import uuid
+
 from django.core.files.base import ContentFile
 from PIL import Image, UnidentifiedImageError
 
@@ -48,6 +50,4 @@ def check_images(files, already_kept, errors, add_error):
 
 def to_content_file(file, extension):
     """The photo's bytes under a random, safe name (the original name is stored apart)."""
-    import uuid
-
     return ContentFile(file.read(), name=f"{uuid.uuid4().hex}.{extension}")

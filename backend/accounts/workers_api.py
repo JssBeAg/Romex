@@ -3,6 +3,8 @@ JSON API to manage workers (users). Only users with the manager role can use it.
 
 Workers are the users of the system except administrators: administrator accounts
 (superusers and the Administrador role) are never listed, changed or deleted here.
+Managers are managed by the administrator (from /admin/): a manager only sees mechanics, operators
+and himself, can edit his own data (not his role) and cannot create or assign the manager role.
 """
 import json
 
@@ -12,11 +14,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import ProtectedError, Q
 from django.http import FileResponse, Http404, JsonResponse
+from django.views.decorators.http import require_GET, require_http_methods
 
 from common.limits import ENROLLMENT_PATTERN, PASSWORD_MAX, as_text, search_text
 from common.listing import filter_lines, list_response
-from django.views.decorators.http import require_GET, require_http_methods
-
 from locations.models import Address
 from locations.validation import check_address_place
 
@@ -30,7 +31,7 @@ from .contacts import (
 from .models import MAX_CONTACTS, PhoneCode, Sex, User
 from .permissions import manager_required, validation_only
 from .photos import PhotoError, photo_url, process_photo, remove_photo_file
-from .roles import ADMIN_ROLE, MECHANIC_ROLE, OPERATOR_ROLE
+from .roles import ADMIN_ROLE, MANAGER_ROLE, MECHANIC_ROLE, OPERATOR_ROLE
 
 TEXT_FIELDS = [
     "enrollment_id",
@@ -49,10 +50,15 @@ WORKER_SORTS = {
 }
 
 
-def workers_queryset():
+def workers_queryset(viewer):
+    """
+    The workers a manager can see and manage: mechanics and operators, and the manager himself.
+    Other managers are not here: managers are managed by the administrator (from /admin/).
+    """
     return (
         User.objects.exclude(is_superuser=True)
         .exclude(role__name=ADMIN_ROLE)
+        .exclude(Q(role__name=MANAGER_ROLE) & ~Q(pk=viewer.pk))
         .select_related(
             "role", "sex", "phone_code", "address"
         )
@@ -182,9 +188,19 @@ def validate_worker(data, request_user, worker=None):
         add_error(errors, "sex_id", "Elige una opción válida.")
 
     clean["role"] = get_or_none(Group, data.get("role_id"))
+    editing_self = worker is not None and worker.pk == request_user.pk
     if clean["role"] is None or clean["role"].name == ADMIN_ROLE:
         clean["role"] = None
         add_error(errors, "role_id", "Elige una opción válida.")
+    elif editing_self:
+        # A manager can edit himself, but not change his own role
+        if clean["role"].pk != worker.role_id:
+            clean["role"] = None
+            add_error(errors, "role_id", "No puedes cambiar tu propio rol.")
+    elif clean["role"].name == MANAGER_ROLE:
+        # Managers are created and managed by the administrator
+        clean["role"] = None
+        add_error(errors, "role_id", "Solo el administrador puede dar de alta o asignar el rol de gerente.")
 
     address = data.get("address") if isinstance(data.get("address"), dict) else {}
     # The state and the municipality are INEGI names, kept as text
@@ -317,7 +333,7 @@ def validate_worker(data, request_user, worker=None):
 @require_http_methods(["GET", "POST"])
 def workers(request):
     if request.method == "GET":
-        queryset = workers_queryset()
+        queryset = workers_queryset(request.user)
         search = search_text(request.GET)
         if search:
             queryset = queryset.filter(
@@ -394,13 +410,13 @@ def workers(request):
         user.save()
         if clean["contacts"] is not None:
             sync_contacts(user, clean["contacts"])
-    return JsonResponse({"worker": serialize_worker(workers_queryset().get(pk=user.pk))}, status=201)
+    return JsonResponse({"worker": serialize_worker(workers_queryset(request.user).get(pk=user.pk))}, status=201)
 
 
 @manager_required
 @require_http_methods(["GET", "PUT", "DELETE"])
 def worker_detail(request, pk):
-    worker = workers_queryset().filter(pk=pk).first()
+    worker = workers_queryset(request.user).filter(pk=pk).first()
     if worker is None:
         return JsonResponse({"error": "El trabajador no existe"}, status=404)
 
@@ -464,19 +480,19 @@ def worker_detail(request, pk):
         worker.save()
         if clean["contacts"] is not None:
             sync_contacts(worker, clean["contacts"])
-    return JsonResponse({"worker": serialize_worker(workers_queryset().get(pk=worker.pk))})
+    return JsonResponse({"worker": serialize_worker(workers_queryset(request.user).get(pk=worker.pk))})
 
 
 @manager_required
 @require_GET
 def catalogs(request):
-    """Options for the worker form: sexes, roles, phone codes and contact limit."""
+    """Options for the worker form: sexes, roles (without manager and administrator), phone codes and contact limit."""
     return JsonResponse(
         {
             "sexes": [{"id": s.pk, "label": s.name} for s in Sex.objects.order_by("pk")],
             "roles": [
                 {"id": g.pk, "label": g.name}
-                for g in Group.objects.exclude(name=ADMIN_ROLE).order_by("name")
+                for g in Group.objects.exclude(name__in=[ADMIN_ROLE, MANAGER_ROLE]).order_by("name")
             ],
             # Only active codes are offered; the form adds the one a worker already has
             "phone_codes": [
@@ -494,8 +510,6 @@ def worker_photo(request, pk):
     POST (multipart, field "photo") and DELETE: only the manager. The photo is optional:
     without one the screens show the person's initials.
     """
-    from .roles import MANAGER_ROLE
-
     if not request.user.is_authenticated:
         return JsonResponse({"error": "No has iniciado sesión"}, status=401)
     is_manager = request.user.role is not None and request.user.role.name == MANAGER_ROLE
@@ -514,7 +528,7 @@ def worker_photo(request, pk):
 
     if not is_manager:
         return JsonResponse({"error": "No tienes acceso a esta sección"}, status=403)
-    worker = workers_queryset().filter(pk=pk).first()
+    worker = workers_queryset(request.user).filter(pk=pk).first()
     if worker is None:
         return JsonResponse({"error": "El trabajador no existe"}, status=404)
 
@@ -523,7 +537,7 @@ def worker_photo(request, pk):
             remove_photo_file(worker)
             worker.photo = ""
             worker.save(update_fields=["photo"])
-        return JsonResponse({"worker": serialize_worker(workers_queryset().get(pk=pk))})
+        return JsonResponse({"worker": serialize_worker(workers_queryset(request.user).get(pk=pk))})
 
     upload = request.FILES.get("photo")
     if upload is None:
@@ -539,4 +553,4 @@ def worker_photo(request, pk):
     worker.save(update_fields=["photo"])
     if previous:
         worker.photo.storage.delete(previous)
-    return JsonResponse({"worker": serialize_worker(workers_queryset().get(pk=pk))}, status=200)
+    return JsonResponse({"worker": serialize_worker(workers_queryset(request.user).get(pk=pk))}, status=200)

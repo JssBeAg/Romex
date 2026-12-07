@@ -2,6 +2,7 @@
 
 from django.db import connection
 
+from accounts.models import Sex
 from locations.models import Address
 
 from .base import ApiTestCase
@@ -11,8 +12,6 @@ from .test_contacts import mx
 class AddressTextTest(ApiTestCase):
     def payload(self, **address):
         roles = {r["label"]: r["id"] for r in self.g.get("/api/trabajadores/catalogos/").json()["roles"]}
-        from accounts.models import Sex
-
         data = {
             "enrollment_id": "DT1", "first_name": "Dora", "paternal_surname": "P", "maternal_surname": "M",
             "email": "dt1@example.com", "phone_code_id": mx().pk, "phone_number": "8441112233",

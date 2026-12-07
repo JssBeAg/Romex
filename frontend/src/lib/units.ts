@@ -21,6 +21,7 @@ export type Unit = {
   economic_number: string;
   mileage: number;
   is_active: boolean;
+  photo_url: string | null; // API path of the photo; null when there is none
   unit_model: Option;
   brand: Option;
   current_plate: PlateEntry | null;
@@ -65,3 +66,11 @@ export const deleteUnit = (id: number) => request<{ ok: boolean }>(`unidades/${i
 
 export const getUnitCatalogs = (unitId?: number) =>
   request<UnitCatalogs>(`unidades/catalogos/${unitId ? `?unidad=${unitId}` : ""}`, "GET");
+
+export const uploadUnitPhoto = (id: number, file: File) => {
+  const form = new FormData();
+  form.append("photo", file);
+  return request<{ unit: Unit }>(`unidades/${id}/foto/`, "POST", form);
+};
+
+export const deleteUnitPhoto = (id: number) => request<{ unit: Unit }>(`unidades/${id}/foto/`, "DELETE");

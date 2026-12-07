@@ -1,9 +1,13 @@
+import logging
+
 from django.contrib import admin
+from django.db import connection
 from django.http import JsonResponse
 from django.urls import include, path
-from django.db import connection, DatabaseError
 
 from fleet import dashboard_api
+
+logger = logging.getLogger(__name__)
 
 admin.site.site_header = "Administración"
 admin.site.site_title = "ROMEX"
@@ -11,10 +15,6 @@ admin.site.index_title = "Panel de administración"
 # The backend has no public site, so hide the "View site" link
 admin.site.site_url = None
 
-
-import logging
-
-logger = logging.getLogger(__name__)
 
 def health(request):
     try:

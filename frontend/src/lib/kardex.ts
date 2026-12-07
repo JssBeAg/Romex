@@ -91,6 +91,14 @@ export type KardexPerson = {
   report: RecordLink | null; // the report a mechanic was assigned to
 };
 
+export type KardexPlate = {
+  id: string;
+  identifier: string;
+  state: string;
+  start_date: string;
+  end_date: string | null; // null: the plate in force now
+};
+
 export type KardexChange = {
   id: string;
   moment: string; // "YYYY-MM-DD HH:MM", Mexico City

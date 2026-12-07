@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 
+from django.contrib import admin
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from PIL import Image
@@ -176,6 +177,4 @@ class SparePartPhotoTest(ApiTestCase):
         self.assertIn("Fotografía", entry.changes)
 
     def test_admin_panel_does_not_offer_the_raw_upload(self):
-        from django.contrib import admin
-
         self.assertIn("photo", admin.site._registry[SparePart].exclude)

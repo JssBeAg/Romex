@@ -395,7 +395,8 @@ export default function WorkerForm({ worker, onSubmit, onSaved, onCancel }: Prop
           <br />
           <select id="role_id" value={roleId} onChange={(e) => setRoleId(e.target.value)} required>
             <option value="">---------</option>
-            {catalogs?.roles.map((option) => (
+            {/* The catalog has no "Gerente" (the administrator manages managers); a manager editing himself keeps his */}
+            {[...(catalogs?.roles ?? []), ...(worker?.role && !catalogs?.roles.some((r) => r.id === worker.role?.id) ? [worker.role] : [])].map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
               </option>

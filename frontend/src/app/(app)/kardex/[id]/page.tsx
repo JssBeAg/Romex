@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import ExportButton from "@/components/ExportButton";
 import KardexSection, { LongText } from "@/components/KardexSection";
+import UnitPhoto from "@/components/UnitPhoto";
 import {
   type KardexChange,
   type KardexChecklist,
@@ -14,6 +15,7 @@ import {
   type KardexMaintenance,
   type KardexPart,
   type KardexPerson,
+  type KardexPlate,
   getKardex,
 } from "@/lib/kardex";
 import { MANAGER_ROLE } from "@/lib/roles";
@@ -118,6 +120,11 @@ export default function KardexPage() {
       {kardex && unit && s && (
         <>
           <h2>Datos de la unidad</h2>
+          {unit.photo_url && (
+            <p>
+              <UnitPhoto size="lg" photoUrl={unit.photo_url} label={`Fotografía de la unidad ${unit.economic_number}`} />
+            </p>
+          )}
           <div className="table-scroll"><table>
             <tbody>
               <tr><th>Número económico</th><td>{unit.economic_number}</td></tr>
@@ -361,33 +368,22 @@ export default function KardexPage() {
             {tab === "cambios" && (
               <>
                 <h3>Placas</h3>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Placa</th>
-                        <th>Estado</th>
-                        <th>Desde</th>
-                        <th>Hasta</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {unit.plate_history.length === 0 && (
-                        <tr>
-                          <td colSpan={4}>Sin placas.</td>
-                        </tr>
-                      )}
-                      {unit.plate_history.map((p) => (
-                        <tr key={`${p.identifier}-${p.start_date}`}>
-                          <td>{p.identifier}</td>
-                          <td>{p.state}</td>
-                          <td>{p.start_date}</td>
-                          <td>{p.end_date ?? "Vigente"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <p className="hint">Todas las placas que ha tenido la unidad; la vigente no tiene fecha de fin.</p>
+                <KardexSection<KardexPlate>
+                  unitId={id}
+                  section="placas"
+                  rowsKey="plates"
+                  title="Placas"
+                  searchLabel="Buscar (placa o estado)"
+                  rowKey={(p) => p.id}
+                  empty="La unidad no ha tenido placas en ese periodo."
+                  columns={[
+                    { header: "Placa", sort: "identifier", cell: (p) => p.identifier },
+                    { header: "Estado", sort: "state", cell: (p) => p.state },
+                    { header: "Desde", sort: "start_date", cell: (p) => p.start_date },
+                    { header: "Hasta", sort: "end_date", cell: (p) => p.end_date ?? "Vigente" },
+                  ]}
+                />
                 <h3>Cambios de datos</h3>
                 <p className="hint">
                   Cada corrección al número económico, modelo, kilometraje o si está activa. Las placas y los operadores

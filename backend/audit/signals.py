@@ -64,7 +64,11 @@ def _snapshot(instance):
 
 
 def _title_function(instance):
-    """The function the API uses to name this kind of record, when there is one."""
+    """
+    The function the API uses to name this kind of record, when there is one. Imported here, not at
+    the top: the API modules end up importing this module (through common.pdf), so a top-level import
+    would be circular.
+    """
     name = type(instance).__name__
     if name == "FaultReport":
         from fleet.reports_api import report_title as title

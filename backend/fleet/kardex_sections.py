@@ -12,6 +12,7 @@ search (q), date range (date_from/date_to), its own filters, order, pagination a
     GET /api/kardex/<id>/checklists/       ?resultado=ok|fallas
     GET /api/kardex/<id>/refacciones/
     GET /api/kardex/<id>/operadores/       ?rol=operador|mecanico   (operators and mechanics)
+    GET /api/kardex/<id>/placas/           (the plates the unit has had, the one in force last)
     GET /api/kardex/<id>/cambios/          ?usuario=<user id>       (changes to the unit's data)
     GET /api/kardex/<id>/linea-de-tiempo/  ?tipo=<event type>      (everything, by date)
 
@@ -54,6 +55,7 @@ from .models import (
     MaintenanceSparePart,
     ReportMechanic,
     Unit,
+    UnitLicensePlate,
     UnitOperator,
 )
 from .report_status import NO_REPAIR_STATUS
@@ -435,6 +437,16 @@ PART_COLUMNS = [
 
 
 # -- operators and mechanics -------------------------------------------------------------------
+def overlapping_period(rows, request):
+    """The rows whose period (start_date to end_date, none = still going) overlaps the dates asked for."""
+    start, end = parse_date(request.GET.get("date_from", "")), parse_date(request.GET.get("date_to", ""))
+    if start:
+        rows = [r for r in rows if r["end_date"] is None or r["end_date"] >= start.isoformat()]
+    if end:
+        rows = [r for r in rows if r["start_date"] <= end.isoformat()]
+    return rows
+
+
 def people_rows(unit, request):
     role = request.GET.get("rol", "")
     rows = []
@@ -463,12 +475,7 @@ def people_rows(unit, request):
                     "report": {"id": report.pk, "label": f"Reporte {folio_code(report.reported_by, report.folio)}"},
                 }
             )
-    # The period overlaps the range asked for
-    start, end = parse_date(request.GET.get("date_from", "")), parse_date(request.GET.get("date_to", ""))
-    if start:
-        rows = [r for r in rows if r["end_date"] is None or r["end_date"] >= start.isoformat()]
-    if end:
-        rows = [r for r in rows if r["start_date"] <= end.isoformat()]
+    rows = overlapping_period(rows, request)
     text = search_text(request)
     if text:
         rows = [r for r in rows if contains(text, r["person"])]
@@ -490,6 +497,35 @@ def people_filters(request):
         ("Rol", {"operador": "Operadores", "mecanico": "Mecánicos"}.get(request.GET.get("rol", ""), "")),
         dates_line(request),
     )
+
+
+# -- plates --------------------------------------------------------------------------------------
+def plate_rows(unit, request):
+    """Every plate the unit has had, with the period it was in force (no end date: it is the current one)."""
+    assignments = UnitLicensePlate.objects.filter(unit=unit).select_related("license_plate")
+    rows = [
+        {
+            "id": f"placa-{a.pk}",
+            "identifier": a.license_plate.identifier,
+            "state": a.license_plate.state,
+            "start_date": a.start_date.isoformat(),
+            "end_date": a.end_date.isoformat() if a.end_date else None,
+        }
+        for a in assignments
+    ]
+    rows = overlapping_period(rows, request)
+    text = search_text(request)
+    if text:
+        rows = [r for r in rows if contains(text, r["identifier"], r["state"])]
+    return rows
+
+
+PLATE_COLUMNS = [
+    ("Placa", 2, lambda r: r["identifier"]),
+    ("Estado", 3, lambda r: r["state"]),
+    ("Desde", 1.4, lambda r: r["start_date"]),
+    ("Hasta", 1.4, lambda r: r["end_date"] or "Vigente"),
+]
 
 
 # -- changes to the data of the unit -----------------------------------------------------------
@@ -647,6 +683,22 @@ SECTIONS = {
         landscape=False,
         empty="Nadie ha tenido ni atendido esta unidad.",
     ),
+    "placas": Section(
+        title="Placas",
+        key="plates",
+        columns=PLATE_COLUMNS,
+        filters=lambda request, unit: filter_lines(("Búsqueda", search_text(request)), dates_line(request)),
+        default="-start_date",
+        sorts={
+            "start_date": lambda r: r["start_date"],
+            "end_date": lambda r: r["end_date"] or "9999-12-31",  # the one in force is the latest
+            "identifier": lambda r: r["identifier"],
+            "state": lambda r: r["state"].lower(),
+        },
+        rows=plate_rows,
+        landscape=False,
+        empty="La unidad no ha tenido placas.",
+    ),
     "cambios": Section(
         title="Cambios de datos",
         key="changes",
@@ -738,4 +790,5 @@ faults = section_view("fallas")
 checklists = section_view("checklists")
 parts = section_view("refacciones")
 people = section_view("operadores")
+plates = section_view("placas")
 changes = section_view("cambios")

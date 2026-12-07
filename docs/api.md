@@ -138,6 +138,15 @@ Para guardar: `address.state` y `address.municipality` (obligatorios, nombres qu
 
 Las refacciones traen `photo_url` (`refacciones/7/foto/?v=<código>`, que cambia con cada foto nueva) o `null` si no tienen.
 
+| Ruta | Método | Qué hace |
+|---|---|---|
+| `unidades/<id>/foto/` | GET | La imagen (JPG). Solo gerente; 404 si no tiene |
+| `unidades/<id>/foto/` | POST | Solo gerente. Multipart con el campo `photo`. Admite `?validar=1`. Conserva las proporciones. Devuelve `{"unit": …}`; 400 con `{"errors": {"photo": […]}}` si no sirve |
+| `unidades/<id>/foto/` | DELETE | Solo gerente. Quita la fotografía. Devuelve `{"unit": …}` |
+| `kardex/<id>/placas/` | GET | Kardex: todas las placas que ha tenido la unidad (`q`, `date_from`, `date_to`, `order`, `format=pdf`) |
+
+Las unidades traen `photo_url` (`unidades/7/foto/?v=<código>`) o `null`. La placa vigente es única entre unidades sin importar el estado ni mayúsculas, espacios o guiones.
+
 ## Fotografía de un trabajador
 
 | Ruta | Método | Descripción |

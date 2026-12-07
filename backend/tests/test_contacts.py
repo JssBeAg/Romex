@@ -1,6 +1,8 @@
 """Phone codes and the alternative contacts of a worker (second phone, second email...)."""
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 
 from accounts.contacts import MAX_PHONE_DIGITS, clean_number, default_label
 from accounts.models import MAX_CONTACTS, PhoneCode, Sex, User, WorkerContact
@@ -64,8 +66,6 @@ class PhoneCodeCatalogTest(ApiTestCase):
         self.assertIn("phone_code_id", r.json()["errors"])
 
     def test_a_code_in_use_cannot_be_deleted(self):
-        from django.db.models import ProtectedError
-
         with self.assertRaises(ProtectedError):
             mx().delete()
 
@@ -174,10 +174,8 @@ class PrincipalPhoneTest(WorkerContactApiBase):
             User.objects.filter(pk=self.operator.pk).update(phone_code=None)
 
     def test_user_manager_requires_the_code(self):
-        from accounts.models import User as U
-
         with self.assertRaises(ValueError):
-            U.objects.create_user(
+            User.objects.create_user(
                 "X9", "Clave12345x", role=self.operator.role, first_name="a",
                 paternal_surname="b", maternal_surname="c", email="x@x.co",
                 phone_number="8441234567", sex=Sex.objects.first(), address=self.operator2.address,
@@ -224,8 +222,6 @@ class WorkerContactsTest(WorkerContactApiBase):
         self.assertEqual(WorkerContact.objects.count(), MAX_CONTACTS)
 
     def test_limit_is_also_enforced_by_the_model_clean(self):
-        from django.core.exceptions import ValidationError
-
         for i in range(MAX_CONTACTS):
             WorkerContact.objects.create(
                 user=self.operator, kind="telefono", phone_code=mx(), value=f"844111222{i}", order=i

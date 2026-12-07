@@ -74,7 +74,7 @@ class KardexSectionsTest(ApiTestCase):
         self.assertEqual([p["person"] for p in people], ["O1 Prueba Test (O1)"])
 
     def test_an_unknown_unit_is_404(self):
-        for name in ("mantenimientos", "fallas", "checklists", "refacciones", "operadores", "cambios", "linea-de-tiempo"):
+        for name in ("mantenimientos", "fallas", "checklists", "refacciones", "operadores", "placas", "cambios", "linea-de-tiempo"):
             self.assertEqual(self.g.get(f"/api/kardex/99999/{name}/").status_code, 404, name)
 
     # -- maintenances ---------------------------------------------------------------------
@@ -255,6 +255,30 @@ class KardexSectionsTest(ApiTestCase):
         self.assertEqual(self.total("operadores", q="M1"), 1)
         self.assertEqual(self.total("operadores", date_to=days_ago(1)), 0)  # both started today
 
+    def test_plates_has_every_plate_the_unit_has_had_and_only_its_own(self):
+        unit = self.unit
+        r = self.g.put_json(f"/api/unidades/{unit['id']}/", {
+            "economic_number": unit["economic_number"], "unit_model_id": unit["unit_model"]["id"],
+            "mileage": str(unit["mileage"]), "is_active": True,
+            "plate": {"identifier": "NUEVA1", "state": "Jalisco", "start_date": today()}})
+        self.assertEqual(r.status_code, 200, r.content)
+        plates = self.section("placas")["plates"]
+        self.assertEqual(sorted(p["identifier"] for p in plates), ["NUEVA1", "PLKS1"])
+        by_plate = {p["identifier"]: p for p in plates}
+        self.assertIsNone(by_plate["NUEVA1"]["end_date"])  # the one in force
+        self.assertEqual(by_plate["NUEVA1"]["state"], "Jalisco")
+        self.assertEqual(by_plate["PLKS1"]["end_date"], today())
+        self.assertEqual(self.total("placas", q="jalisco"), 1)
+        self.assertEqual(self.total("placas", q="PLKS2"), 0)  # the other unit's plate is not here
+        self.assertEqual(self.total("placas", date_to=days_ago(1)), 0)  # both start today
+        self.assertEqual([p["identifier"] for p in self.section("placas", unit=self.other)["plates"]], ["PLKS2"])
+
+    def test_operators_section_keeps_the_one_who_already_left(self):
+        r = self.change_operator(self.unit["id"], end_date=today())
+        self.assertEqual(r.status_code, 200, r.content)
+        (person,) = self.section("operadores", rol="operador")["people"]
+        self.assertEqual((person["person"], person["end_date"]), ("O1 Prueba Test (O1)", today()))
+
     def test_the_timeline_filters_by_type(self):
         self.preventive()
         self.make_report(self.unit)
@@ -273,7 +297,7 @@ class KardexSectionsTest(ApiTestCase):
         long_text = "Observación muy larga & con <símbolos> " * 50  # long, but inside the 2000-character limit
         self.preventive(observations=long_text)
         self.checklist(self.o, self.unit)  # after the services: the kilometers only go up
-        for name in ("mantenimientos", "fallas", "checklists", "refacciones", "operadores", "cambios", "linea-de-tiempo"):
+        for name in ("mantenimientos", "fallas", "checklists", "refacciones", "operadores", "placas", "cambios", "linea-de-tiempo"):
             r = self.g.get(f"/api/kardex/{self.unit['id']}/{name}/?format=pdf&q=a")
             self.assertEqual(r.status_code, 200, name)
             self.assertTrue(r.content.startswith(b"%PDF-"), name)

@@ -25,6 +25,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from audit.signals import log_export
+
 RED = colors.HexColor("#bd152c")
 INK = colors.HexColor("#2d2926")
 GREY = colors.HexColor("#6b6560")
@@ -108,8 +110,6 @@ def _build(user, title, story, landscape_mode):
 
 
 def _response(content, title, user):
-    from audit.signals import log_export
-
     log_export(user, title)
     response = HttpResponse(content, content_type="application/pdf")
     stamp = datetime.date.today().isoformat()

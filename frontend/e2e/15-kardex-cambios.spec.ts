@@ -47,6 +47,8 @@ test.describe("Kardex por secciones", () => {
     await expect(fila.getByRole("cell").nth(4)).toContainText("G1");
     // La tabla de placas está en la misma pestaña
     await expect(panel(page).getByRole("heading", { name: "Placas" })).toBeVisible();
+    await expect(panel(page).getByRole("columnheader", { name: "Placa", exact: true })).toBeVisible();
+    await expect(panel(page).getByRole("columnheader", { name: "Estado", exact: true })).toBeVisible();
   });
 
   test("cada pestaña muestra su propia tabla", async ({ page }) => {

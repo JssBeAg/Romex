@@ -4,7 +4,7 @@ import datetime
 
 from django.db.models import Max
 
-from .models import Checklist, Maintenance
+from .models import Checklist, Maintenance, Unit
 
 
 def lowest_allowed_mileage(unit, date):
@@ -29,3 +29,13 @@ def mileage_error(unit, date, mileage):
     if lowest is not None and mileage < lowest:
         return f"No puede ser menor a {lowest:,} km, el último kilometraje registrado de la unidad."
     return None
+
+
+def raise_unit_mileage(unit_id, mileage):
+    """
+    The odometer of the unit (Unit.mileage) is the latest reading, so a checklist that reads more
+    kilometers than it has moves it up. It never goes down: a checklist entered late, or corrected to a
+    lower figure, says nothing about where the odometer is now. One conditional UPDATE, so two checklists
+    saved at once cannot leave the lower one standing. Returns True when the unit was changed.
+    """
+    return Unit.objects.filter(pk=unit_id, mileage__lt=mileage).update(mileage=mileage) > 0

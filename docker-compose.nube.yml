@@ -1,0 +1,7 @@
+# Opera la base de la NUBE desde tu máquina, con el mismo proyecto. Se usa junto al compose normal:
+#   docker compose -f docker-compose.yml -f docker-compose.nube.yml run --rm --no-deps backend python manage.py migrate
+# Los valores de .env.nube pisan a los de .env.local (el último archivo gana).
+services:
+  backend:
+    env_file:
+      - .env.nube

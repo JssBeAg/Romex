@@ -3,7 +3,7 @@ import datetime
 from django.conf import settings
 from django.utils import timezone
 
-from accounts.models import User
+from accounts.models import PhoneCode, Sex, User
 from accounts.security import LOCK_MINUTES, MAX_FAILED_ATTEMPTS
 from audit.models import AuditLog
 from notifications.models import Notification
@@ -122,8 +122,6 @@ class ChangePasswordTest(ApiTestCase):
         self.assertEqual(self.o.get("/api/reportes-fallas/").status_code, 200)
 
     def worker_payload(self, **over):
-        from accounts.models import PhoneCode, Sex
-
         roles = {r["label"]: r["id"] for r in self.g.get("/api/trabajadores/catalogos/").json()["roles"]}
         data = {
             "enrollment_id": "N1", "first_name": "Nuevo", "paternal_surname": "P", "maternal_surname": "M",

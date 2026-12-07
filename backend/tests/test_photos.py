@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from PIL import Image
 
-from accounts.models import User
+from accounts.models import PhoneCode, Sex, User
 from audit.models import AuditLog
 
 from .base import ApiClient, ApiTestCase
@@ -183,8 +183,6 @@ class WorkerPhotoTest(ApiTestCase):
         self.assertEqual(self.stored().name, before)
 
     def test_deleting_a_worker_deletes_the_photo_file(self):
-        from accounts.models import PhoneCode, Sex
-
         roles = {r["label"]: r["id"] for r in self.g.get("/api/trabajadores/catalogos/").json()["roles"]}
         created = self.g.post_json("/api/trabajadores/", {
             "enrollment_id": "TMP1", "first_name": "Tmp", "paternal_surname": "P", "maternal_surname": "M",

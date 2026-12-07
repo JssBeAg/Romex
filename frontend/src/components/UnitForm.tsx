@@ -1,11 +1,14 @@
 "use client";
 
-import { useStates } from "@/lib/locations";
-import { FormEvent, useEffect, useState } from "react";
-import { type ApiResult, validateOnServer } from "@/lib/http";
-import { useFormFeedback } from "@/lib/useFormFeedback";
-import { type Unit, type UnitCatalogs, type UnitInput, getUnitCatalogs } from "@/lib/units";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import ErrorDialog from "@/components/ErrorDialog";
+import UnitPhoto from "@/components/UnitPhoto";
 import { today } from "@/lib/dates";
+import { type ApiResult, type FieldErrors, validateOnServer } from "@/lib/http";
+import { useStates } from "@/lib/locations";
+import { type Unit, type UnitCatalogs, type UnitInput, deleteUnitPhoto, getUnitCatalogs, uploadUnitPhoto } from "@/lib/units";
+import { useFormFeedback } from "@/lib/useFormFeedback";
+import { PHOTO_MAX_MB, PHOTO_TYPES, photoProblem } from "@/lib/workers";
 
 // Field name (as the API names it) -> label shown in the error window
 const LABELS: Record<string, string> = {
@@ -18,6 +21,7 @@ const LABELS: Record<string, string> = {
   plate_start_date: "Vigente desde",
   plate: "Placa",
   operator: "Operador",
+  photo: "Fotografía",
 };
 
 type Props = {
@@ -26,7 +30,6 @@ type Props = {
   onSaved: () => void;
   onCancel: () => void;
 };
-
 
 export default function UnitForm({ unit, onSubmit, onSaved, onCancel }: Props) {
   const editing = unit !== undefined;
@@ -53,6 +56,13 @@ export default function UnitForm({ unit, onSubmit, onSaved, onCancel }: Props) {
   const [generalError, setGeneralError] = useState(""); // the catalogs could not be loaded
   const [submitting, setSubmitting] = useState(false);
 
+  // Photo (optional): a file chosen but not sent yet, or the wish to remove the current one
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoWarning, setPhotoWarning] = useState(""); // the unit was saved but the photo was not
+  const photoInput = useRef<HTMLInputElement>(null);
+
   // When editing, the plate is only sent if something was typed in the new-plate section
   const plateTouched = plateIdentifier.trim() !== "" || plateStateId !== "";
   const input: UnitInput = {
@@ -75,9 +85,12 @@ export default function UnitForm({ unit, onSubmit, onSaved, onCancel }: Props) {
         ? { operator_id: Number(newOperatorId), start_date: operatorDate }
         : null,
   };
+  const photoError = photoFile ? photoProblem(photoFile) : "";
+  const localErrors: FieldErrors = photoError ? { photo: [photoError] } : {};
   const feedback = useFormFeedback({
     payload: input,
     validate: (current) => validateOnServer("unidades", unit?.id ?? null, current),
+    localErrors,
     labels: LABELS,
   });
 
@@ -88,21 +101,63 @@ export default function UnitForm({ unit, onSubmit, onSaved, onCancel }: Props) {
     });
   }, [unit?.id]);
 
+  // A local address to preview the chosen photo (released when it changes)
+  useEffect(() => {
+    if (!photoFile || photoProblem(photoFile)) {
+      setPhotoPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(photoFile);
+    setPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photoFile]);
+
   const modelsOfBrand = catalogs?.models.filter((m) => String(m.brand_id) === brandId) ?? [];
+
+  function choosePhoto(file: File | null) {
+    setPhotoFile(file);
+    if (file) setRemovePhoto(false);
+  }
+
+  function clearPhoto() {
+    setPhotoFile(null);
+    if (photoInput.current) photoInput.current.value = "";
+    // With a saved photo, "remove" also means taking it off when the form is saved
+    if (unit?.photo_url) setRemovePhoto(true);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (feedback.localHasErrors) {
+      feedback.rejectKnown();
+      return;
+    }
 
     setSubmitting(true);
     const res = await onSubmit(input);
-    setSubmitting(false);
-
-    if (res.ok) {
-      onSaved();
+    if (!res.ok || !res.data) {
+      setSubmitting(false);
+      feedback.rejectResult(res);
       return;
     }
-    feedback.rejectResult(res);
+
+    // The unit is saved; now the photo (optional) goes up, or the old one is removed
+    if (photoFile || (removePhoto && unit?.photo_url)) {
+      const unitId = res.data.unit.id;
+      const photoResult = photoFile ? await uploadUnitPhoto(unitId, photoFile) : await deleteUnitPhoto(unitId);
+      if (!photoResult.ok) {
+        setSubmitting(false);
+        setPhotoWarning(photoResult.errors?.photo?.[0] ?? photoResult.error ?? "No se pudo guardar la fotografía.");
+        return;
+      }
+    }
+    setSubmitting(false);
+    onSaved();
   }
+
+  const hasSavedPhoto = !!unit?.photo_url && !removePhoto;
+  const canRemovePhoto = !!photoFile || hasSavedPhoto;
+  const photoLabel = `la unidad ${economicNumber.trim() || "sin número"}`;
 
   const fieldErrors = feedback.fieldErrors;
 
@@ -298,6 +353,16 @@ export default function UnitForm({ unit, onSubmit, onSaved, onCancel }: Props) {
   return (
     <form onSubmit={handleSubmit} {...feedback.formProps}>
       {generalError && <p role="alert">{generalError}</p>}
+      {photoWarning && (
+        <ErrorDialog
+          title="La unidad se guardó, pero no la fotografía"
+          messages={[photoWarning, "Puedes volver a intentarlo editando la unidad."]}
+          onClose={() => {
+            setPhotoWarning("");
+            onSaved();
+          }}
+        />
+      )}
 
       <fieldset>
         <legend>Datos de la unidad</legend>
@@ -352,6 +417,37 @@ export default function UnitForm({ unit, onSubmit, onSaved, onCancel }: Props) {
           </label>
           <span className="hint"> Una unidad inactiva conserva su historial, pero ya no recibe reportes, revisiones, mantenimientos ni operadores.</span>
           {fieldErrors("is_active")}
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Fotografía (opcional)</legend>
+        <div className="photo-field span-all">
+          <UnitPhoto
+            size="lg"
+            photoUrl={hasSavedPhoto ? unit?.photo_url : null}
+            previewUrl={photoPreview}
+            label={photoPreview || hasSavedPhoto ? `Fotografía de ${photoLabel}` : `Sin fotografía de ${photoLabel}`}
+          />
+          <div className="photo-actions">
+            <label htmlFor="photo">{canRemovePhoto ? "Cambiar fotografía" : "Elegir fotografía"}</label>
+            <input
+              id="photo"
+              ref={photoInput}
+              type="file"
+              accept={PHOTO_TYPES.join(",")}
+              onChange={(e) => choosePhoto(e.target.files?.[0] ?? null)}
+            />
+            {canRemovePhoto && (
+              <button type="button" onClick={clearPhoto}>
+                Quitar fotografía
+              </button>
+            )}
+            {fieldErrors("photo")}
+          </div>
+        </div>
+        <p className="hint span-all">
+          JPG, PNG o WebP, de hasta {PHOTO_MAX_MB} MB. Se reduce de tamaño y conserva sus proporciones (no se recorta).
         </p>
       </fieldset>
 

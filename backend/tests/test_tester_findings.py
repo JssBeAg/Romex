@@ -1,5 +1,8 @@
 """Things a tester finds in ten minutes: duplicates, NUL characters, huge numbers, non-text values."""
 
+import datetime
+
+from accounts.models import User
 from common.limits import MILEAGE_MAX
 
 from . import test_address_text
@@ -87,8 +90,6 @@ class WorkerDuplicatesTest(ApiTestCase):
 
 
 def User_by(enrollment_id):
-    from accounts.models import User
-
     return User.objects.get(enrollment_id=enrollment_id)
 
 
@@ -111,8 +112,6 @@ class MileageGoesUpTest(ApiTestCase):
         return self.o.post_json("/api/checklists/", data)
 
     def maintenance(self, unit, km, days_ago=0):
-        import datetime
-
         date = (datetime.date.fromisoformat(today()) - datetime.timedelta(days=days_ago)).isoformat()
         return self.m.post_json("/api/mantenimientos/", {"service_type_id": 1, "unit_id": unit["id"], "service_mileage": str(km), "total_cost": "10",
                                                          "date": date, "operator_ids": [], "spare_parts": []})
@@ -125,6 +124,45 @@ class MileageGoesUpTest(ApiTestCase):
         self.assertEqual(self.checklist(unit, 1000).status_code, 201)
         self.assertEqual(self.checklist(unit, 1200, trip_description="Otra ruta").status_code, 201)
         self.assertEqual(self.checklist(unit, 1100, trip_description="Regreso").status_code, 400)
+
+    def unit_mileage(self, unit):
+        return self.g.get_json(f"/api/unidades/{unit['id']}/").json()["unit"]["mileage"]
+
+    def test_a_checklist_moves_the_mileage_of_the_unit_up(self):
+        unit = self.make_unit("K-3", mileage=1000)
+        self.assertEqual(self.checklist(unit, 1500).status_code, 201)
+        self.assertEqual(self.unit_mileage(unit), 1500)
+        self.assertEqual(self.checklist(unit, 1500, trip_description="Misma lectura").status_code, 201)
+        self.assertEqual(self.unit_mileage(unit), 1500)
+        self.assertEqual(self.checklist(unit, 1800, trip_description="Otra ruta").status_code, 201)
+        self.assertEqual(self.unit_mileage(unit), 1800)
+
+    def test_a_refused_checklist_leaves_the_mileage_alone(self):
+        unit = self.make_unit("K-4", mileage=1000)
+        self.assertEqual(self.checklist(unit, 500).status_code, 400)
+        self.assertEqual(self.checklist(unit, 5000, lights_ok="quizá").status_code, 400)
+        self.assertEqual(self.unit_mileage(unit), 1000)
+
+    def test_editing_a_checklist_can_raise_the_mileage_but_never_lowers_it(self):
+        unit = self.make_unit("K-5", mileage=1000)
+        created = self.checklist(unit, 1200).json()["checklist"]
+        url = f"/api/checklists/{created['id']}/"
+        data = {"unit_id": unit["id"], "date": today(), "recorded_mileage": "1900", "tire_pressure": "32",
+                "tire_tread_depth": "8", "lights_ok": True, "fluids_ok": True, "no_cracks": True, "trip_description": "Ruta"}
+        self.assertEqual(self.o.put_json(url, data).status_code, 200)
+        self.assertEqual(self.unit_mileage(unit), 1900)
+        self.assertEqual(self.o.put_json(url, {**data, "recorded_mileage": "1300"}).status_code, 200)
+        self.assertEqual(self.unit_mileage(unit), 1900)  # a correction says nothing about the odometer now
+        self.assertEqual(self.o.delete(url).status_code, 200)
+        self.assertEqual(self.unit_mileage(unit), 1900)
+
+    def test_the_mileage_of_the_unit_is_what_the_next_checklist_cannot_go_below(self):
+        unit = self.make_unit("K-6", mileage=1000)
+        self.assertEqual(self.checklist(unit, 2000).status_code, 201)
+        self.o.delete(f"/api/checklists/{self.checklist(unit, 2100, trip_description='Otra').json()['checklist']['id']}/")
+        r = self.checklist(unit, 2050, trip_description="Regreso")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("2,100", r.json()["errors"]["recorded_mileage"][0])
 
     def test_a_maintenance_cannot_go_below_the_last_record_but_a_late_entry_can(self):
         unit = self.make_unit("K-2", mileage=1000)

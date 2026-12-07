@@ -1,6 +1,6 @@
 from audit.models import AuditLog
 
-from .base import ApiTestCase
+from .base import ApiClient, ApiTestCase
 
 
 class ListingTest(ApiTestCase):
@@ -96,7 +96,5 @@ class PdfPermissionsTest(ApiTestCase):
             self.assertIn(r.status_code, (403, 404), name)
 
     def test_anonymous_cannot_export(self):
-        from .base import ApiClient
-
         r = ApiClient().get("/api/unidades/", {"format": "pdf"})
         self.assertIn(r.status_code, (401, 403))

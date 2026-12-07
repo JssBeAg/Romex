@@ -1,15 +1,16 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import ErrorDialog from "@/components/ErrorDialog";
 import ExportButton from "@/components/ExportButton";
 import Pagination from "@/components/Pagination";
 import SortHeader from "@/components/SortHeader";
-import { useList } from "@/lib/listing";
-import Link from "next/link";
-import { useManagerGuard } from "@/lib/useManagerGuard";
-import { type Unit, deleteUnit, listUnits } from "@/lib/units";
+import UnitPhoto from "@/components/UnitPhoto";
 import { SEARCH_MAX } from "@/lib/limits";
+import { useList } from "@/lib/listing";
+import { type Unit, deleteUnit, listUnits } from "@/lib/units";
+import { useManagerGuard } from "@/lib/useManagerGuard";
 
 export default function UnitsPage() {
   const { loading, allowed } = useManagerGuard();
@@ -116,8 +117,13 @@ export default function UnitsPage() {
           {units.map((unit) => (
             <tr key={unit.id}>
               <td>
-                {unit.economic_number}
-                {!unit.is_active && <> <span className="stock-low">Inactiva</span></>}
+                <span className="person-cell">
+                  <UnitPhoto photoUrl={unit.photo_url} />
+                  <span>
+                    {unit.economic_number}
+                    {!unit.is_active && <> <span className="stock-low">Inactiva</span></>}
+                  </span>
+                </span>
               </td>
               <td>{unit.current_plate?.identifier ?? "Sin placa vigente"}</td>
               <td>{unit.current_plate?.state ?? "-"}</td>

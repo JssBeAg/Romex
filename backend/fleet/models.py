@@ -1,7 +1,8 @@
-from django.conf import settings
-from django.core.validators import MinValueValidator
-import os
+import re
 
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django.db.models.signals import post_delete
@@ -76,6 +77,15 @@ class Unit(models.Model):
         through="UnitLicensePlate",
         related_name="units",
     )
+    # Optional photo (without one the screens show a neutral truck icon)
+    photo = models.ImageField(
+        "fotografía",
+        upload_to="unidades/",
+        max_length=255,
+        blank=True,
+        db_column="foto",
+        help_text="Opcional. Se guarda reducida y sin metadatos.",
+    )
 
     class Meta:
         db_table = "unidades"
@@ -116,8 +126,20 @@ class LicensePlate(models.Model):
         return self.identifier
 
 
+def plate_key(identifier):
+    """
+    What makes two plates "the same" when comparing the plates in force: uppercase, without spaces or
+    hyphens ("abc-123", "ABC 123" and "ABC123" are the same plate). The state is not part of it.
+    """
+    return re.sub(r"[\s-]+", "", str(identifier)).upper()
+
+
 class UnitLicensePlate(models.Model):
-    """Which plate a unit had, and since when until when. No end date = it has it now."""
+    """
+    Which plate a unit had, and since when until when. No end date = it has it now.
+    The plate in force is unique: two units can never have the same one at the same time,
+    whatever the state that issued it (see plate_key and the constraints below).
+    """
 
     unit = models.ForeignKey(
         Unit,
@@ -133,6 +155,10 @@ class UnitLicensePlate(models.Model):
     )
     start_date = models.DateField("inicio", db_column="fecha_inicio")
     end_date = models.DateField("fin", null=True, blank=True, db_column="fecha_fin")
+    # Copy of the plate's identifier as plate_key() writes it, kept by save(). It lives here so the
+    # database itself can refuse two plates in force with the same identifier (a unique index cannot
+    # look into another table, and LicensePlate is only unique per state).
+    plate_key = models.CharField(max_length=15, editable=False, db_column="clave_placa")
 
     class Meta:
         db_table = "unidades_placas"
@@ -155,7 +181,20 @@ class UnitLicensePlate(models.Model):
                 condition=models.Q(end_date__isnull=True),
                 name="una_unidad_vigente_por_placa",
             ),
+            # ...and the same identifier cannot be in force on two units even if the states differ
+            models.UniqueConstraint(
+                fields=["plate_key"],
+                condition=models.Q(end_date__isnull=True),
+                name="placa_vigente_unica_por_identificador",
+            ),
         ]
+
+    def save(self, *args, **kwargs):
+        self.plate_key = plate_key(self.license_plate.identifier)
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = {*update_fields, "plate_key"}
+        super().save(*args, **kwargs)
 
 
 class UnitOperator(models.Model):
@@ -209,10 +248,7 @@ class UnitOperator(models.Model):
 
     def clean(self):
         """Rules for the admin panel (the API checks the same ones in fleet/units_api.py)."""
-        from django.core.exceptions import ValidationError
-        from django.utils import timezone
-
-        from .assignments import operator_taken_message, unit_taken_message
+        from .assignments import operator_taken_message, unit_taken_message  # circular: assignments imports this module
 
         errors = {}
         today = timezone.localdate()

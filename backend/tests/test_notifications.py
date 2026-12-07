@@ -1,6 +1,7 @@
 from notifications.models import Notification
+from notifications.service import notify
 
-from .base import ApiTestCase
+from .base import ApiClient, ApiTestCase
 
 
 class NotificationsApiTest(ApiTestCase):
@@ -40,13 +41,9 @@ class NotificationsApiTest(ApiTestCase):
         self.assertEqual(Notification.objects.filter(user=self.manager).count(), 1)
 
     def test_unread_notification_is_not_repeated_with_the_same_key(self):
-        from notifications.service import notify
-
         for _ in range(3):
             notify([self.operator], Notification.LOW_STOCK, "x", key="k1", skip_actor=False)
         self.assertEqual(Notification.objects.filter(user=self.operator, key="k1").count(), 1)
 
     def test_requires_login(self):
-        from .base import ApiClient
-
         self.assertIn(ApiClient().get("/api/notificaciones/").status_code, (401, 403))

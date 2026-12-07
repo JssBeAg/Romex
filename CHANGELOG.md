@@ -2,6 +2,22 @@
 
 Cada entrega agrega una entrada arriba. Formato: fecha, qué cambió y qué hay que hacer al actualizar.
 
+## Entrega 27 — Placas únicas, fotos de unidades y kardex
+
+**Corregido**
+- **La placa vigente es única.** Antes solo se comparaba dentro del mismo estado, así que `ABC123` de Jalisco y de Nuevo León podían estar vigentes en dos camiones. Ahora no se repite el identificador (sin importar estado, mayúsculas, espacios ni guiones), validado en la API y con un índice único en la base (`unidades_placas.clave_placa`).
+- **El kilometraje de la unidad sube con cada checklist** (al crear o editar). Nunca baja.
+- **Kardex:** las placas son una sección con búsqueda, fechas, orden y PDF (también en el kardex completo); los operadores que ya dejaron la unidad siguen en «Operadores y mecánicos».
+- **Los gerentes los administra el administrador.** Un gerente ya no ve, crea, edita ni elimina a otros gerentes, ni puede asignar el rol de gerente; solo gestiona mecánicos y operadores y puede editar sus propios datos (no su rol). Los gerentes se dan de alta desde el panel `/admin/`.
+- Imports reubicados al inicio de los archivos (se dejan dentro de funciones solo los que evitan dependencias circulares).
+
+**Nuevo**
+- **Fotos de unidades**, como las de trabajadores y refacciones: formulario, lista, kardex y `unidades/<id>/foto/`.
+
+**Al actualizar**
+- Corre `python manage.py migrate` (0048–0051). La 0049 cierra, **sin borrar nada**, las placas vigentes duplicadas que ya existan: se queda la de inicio más reciente y a las demás unidades les queda sin placa vigente hasta que se les asigne la correcta.
+- Corre `python manage.py generar_docs` para actualizar `docs/modelo-datos.md` y `docs/referencia-rutas.md`.
+
 ## Entrega 26 — Problemas que encuentra un tester en diez minutos
 
 Se hizo una **prueba exploratoria**: 661 intentos automáticos con datos malos (duplicados, textos enormes, vacíos, negativos, números gigantes, comillas y símbolos, tipos equivocados, parámetros inválidos y permisos) contra todos los formularios, listas y el login, con PostgreSQL real. Quedó en `backend/tests/probe_testing.py`.

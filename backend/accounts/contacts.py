@@ -14,7 +14,7 @@ import re
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
-from .models import MAX_CONTACTS, PhoneCode, WorkerContact, phone_validator
+from .models import MAX_CONTACTS, PhoneCode, User, WorkerContact, phone_validator
 
 # ITU E.164: country code + national number is at most 15 digits
 MAX_PHONE_DIGITS = 15
@@ -181,8 +181,6 @@ def sync_contacts(worker, items):
     Make the stored contacts equal to `items` (already validated). Call it inside a
     transaction: it locks the worker row so two edits at once cannot go over the limit.
     """
-    from .models import User
-
     User.objects.select_for_update().filter(pk=worker.pk).first()
     existing = {c.pk: c for c in WorkerContact.objects.filter(user=worker)}
     kept = set()

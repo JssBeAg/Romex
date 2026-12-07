@@ -162,8 +162,8 @@ def part_sheet(user, part):
 
 def kardex_sheet(user, data, section_tables):
     """
-    The complete kardex: the unit, its summary and preventive plans, its plates, and one table
-    per section of the screen (maintenances, faults, checklists, parts, people, changes).
+    The complete kardex: the unit, its summary and preventive plans, and one table per section of
+    the screen (maintenances, faults, checklists, parts, operators and mechanics, plates, changes).
     """
     unit, summary = data["unit"], data["summary"]
     plate = unit["current_plate"]
@@ -209,17 +209,6 @@ def kardex_sheet(user, data, section_tables):
                 ],
             }
         )
-    sections.append(
-        {
-            "heading": "Placas",
-            "columns": [("Placa", 2), ("Estado", 3), ("Desde", 1.4), ("Hasta", 1.4)],
-            "rows": [
-                [p["identifier"], p["state"], p["start_date"], p["end_date"] or "Vigente"]
-                for p in unit["plate_history"]
-            ],
-            "empty": "Sin placas.",
-        }
-    )
     sections.extend(section_tables)
     return pdf.sheet_pdf(
         user, f"Kardex de la unidad {unit['economic_number']}", "Kardex completo", sections, landscape_mode=True

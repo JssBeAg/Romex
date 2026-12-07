@@ -16,14 +16,14 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.permissions import roles_required, validation_only
+from accounts.roles import MANAGER_ROLE, OPERATOR_ROLE
 from common.limits import as_text, search_text, too_long
 from common.listing import date_range, dates_line, filter_lines, list_response, wants_pdf
-from accounts.roles import MANAGER_ROLE, OPERATOR_ROLE
 
 from . import sheets
 from .assignments import NOT_ASSIGNED, assigned_units, may_use_unit
 from .folios import folio_code, next_folio
-from .mileage import mileage_error
+from .mileage import mileage_error, raise_unit_mileage
 from .models import Checklist, Unit
 from .operability import NOT_OPERABLE, not_operable_unit_ids
 from .reports_api import add_error, is_operator, parse_body, record_title, unit_label
@@ -233,6 +233,7 @@ def checklists(request):
     with transaction.atomic():
         checklist.folio = next_folio(Checklist, "completed_by", request.user)
         checklist.save()
+        raise_unit_mileage(checklist.unit_id, checklist.recorded_mileage)
     return JsonResponse(
         {"checklist": serialize_checklist(checklists_queryset(request.user).get(pk=checklist.pk), request.user)},
         status=201,
@@ -267,7 +268,9 @@ def checklist_detail(request, pk):
         return JsonResponse({"errors": errors})
     if errors:
         return JsonResponse({"errors": errors}, status=400)
-    checklist.save()
+    with transaction.atomic():
+        checklist.save()
+        raise_unit_mileage(checklist.unit_id, checklist.recorded_mileage)
     return JsonResponse(
         {"checklist": serialize_checklist(checklists_queryset(request.user).get(pk=checklist.pk), request.user)}
     )

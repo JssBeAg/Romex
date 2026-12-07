@@ -3,11 +3,11 @@ services:
     build: ./db
     container_name: romex_db
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.local
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "5433:5432"  # 5433 en tu máquina, para no chocar con un PostgreSQL local en 5432
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -18,7 +18,7 @@ services:
     build: ./backend
     container_name: romex_backend
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.local
     command: >
       sh -c "python manage.py migrate &&
              python manage.py sync_roles &&
@@ -28,13 +28,15 @@ services:
       - media_data:/app/media
     ports:
       - "8000:8000"
-  
+    depends_on:
+      db:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
     container_name: romex_frontend
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.local
     command: npm run dev
     volumes:
       - ./frontend:/app

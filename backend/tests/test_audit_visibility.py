@@ -2,7 +2,9 @@
 
 import re
 
-from accounts.models import PhoneCode, User
+from django.contrib.auth.models import Group
+
+from accounts.models import PhoneCode, Sex, User
 from accounts.security import MAX_FAILED_ATTEMPTS
 from audit.models import AuditLog
 from notifications.models import Notification
@@ -160,8 +162,6 @@ class AdminPanelWidgetsTest(ApiTestCase):
             self.assertEqual(self.related_buttons(html, "role"), [])
 
     def test_new_user_starts_with_mexico_plus_52_chosen(self):
-        from accounts.models import PhoneCode
-
         html = self.page("/admin/accounts/user/add/")
         mexico = PhoneCode.objects.get(iso="MX")
         self.assertRegex(html, rf'<option value="{mexico.pk}" selected>')
@@ -174,8 +174,6 @@ class AdminPanelWidgetsTest(ApiTestCase):
         self.assertNotIn('<select name="street"', html)
 
     def test_admin_saves_a_user_with_text_colonia_and_street(self):
-        from accounts.models import PhoneCode, Sex
-        from django.contrib.auth.models import Group
         c = ApiClient()
         c.force_login(self.admin)
         r = c.post("/admin/accounts/user/add/", {

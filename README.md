@@ -1,4 +1,4 @@
-# ROMEX Logística 3
+# ROMEX Logística 4
 
 Sistema interno de logística de flota: control de **unidades**, **reportes de fallas**, **diagnósticos**, **mantenimientos** (correctivo y preventivo), **inventario de refacciones**, **checklists** de operadores, **bitácora de auditoría**, **notificaciones** y **dashboard de indicadores**.
 

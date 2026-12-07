@@ -1,4 +1,6 @@
 .env
+.env.local
+.env.nube
 node_modules/
 .next/
 __pycache__/

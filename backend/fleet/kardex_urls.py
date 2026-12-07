@@ -10,5 +10,6 @@ urlpatterns = [
     path("<int:pk>/checklists/", kardex_sections.checklists),
     path("<int:pk>/refacciones/", kardex_sections.parts),
     path("<int:pk>/operadores/", kardex_sections.people),
+    path("<int:pk>/placas/", kardex_sections.plates),
     path("<int:pk>/cambios/", kardex_sections.changes),
 ]

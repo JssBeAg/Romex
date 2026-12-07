@@ -6,9 +6,10 @@ Two ways to avoid repeating a notification (both use `key`):
   once=True   it is sent a single time ever for that key
 """
 
-from audit.context import current_user
 from accounts.models import User
 from accounts.roles import MANAGER_ROLE
+from audit.context import current_user
+from fleet.preventive import OVERDUE, UPCOMING, due_rows
 
 from .models import Notification
 
@@ -47,8 +48,6 @@ def sync_preventive(managers_only_for=None):
     managers. It is derived data, so it is checked when the bell is opened or polled; each
     (plan, unit, last service, status) is notified once.
     """
-    from fleet.preventive import OVERDUE, UPCOMING, due_rows
-
     for row in due_rows():
         if row["status"] not in (OVERDUE, UPCOMING):
             continue

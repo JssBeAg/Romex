@@ -9,6 +9,7 @@ could cut off the piece). Both drop the metadata (camera, GPS position...) of th
 
 import os
 import uuid
+from io import BytesIO
 
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -57,8 +58,6 @@ def process_photo(file, square=True):
         raise
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError, ValueError):
         raise PhotoError("El archivo no es una imagen válida.")
-
-    from io import BytesIO
 
     out = BytesIO()
     image.save(out, format="JPEG", quality=85, optimize=True)  # no EXIF is written
